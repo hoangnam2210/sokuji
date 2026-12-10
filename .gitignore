@@ -152,3 +152,6 @@ benchmark/punctuation-restoration/tools/*.out.txt
 
 # Native libraries fetched by npm run fetch:native
 resources/native/
+
+# The local code-signing identity (a certificate name; it carries an account email). Never commit it.
+.signing-identity
