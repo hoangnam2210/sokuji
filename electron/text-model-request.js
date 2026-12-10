@@ -13,7 +13,7 @@
 
 /** The endpoints, and the method each is asked with. */
 const TEXT_MODEL_PATHS = Object.freeze({ '/models': 'GET', '/chat/completions': 'POST' });
-const REQUEST_TIMEOUT_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 300_000;
 const MAX_ANSWER_BYTES = 2 * 1024 * 1024;
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 /** The headers the client sends, by their lower-case names. */
