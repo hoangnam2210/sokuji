@@ -152,6 +152,20 @@ struct Source {
     let active: Bool
 }
 
+/// The user-facing application a process belongs to: itself when it is regular (a Dock icon), else
+/// the nearest ancestor that is. Eight levels is the same bound the tree walk below uses.
+func owningApplication(of pid: pid_t) -> NSRunningApplication? {
+    var current: pid_t? = pid
+    for _ in 0..<8 {
+        guard let p = current, p > 1 else { return nil }
+        if let app = NSRunningApplication(processIdentifier: p), app.activationPolicy == .regular {
+            return app
+        }
+        current = ppidOf(p)
+    }
+    return nil
+}
+
 /// Applications that hold an audio process object.
 ///
 /// Unlike Linux and Windows this needs no window-title lookup: macOS hands us a
@@ -161,18 +175,29 @@ struct Source {
 func listSources() -> [Source] {
     var out: [Source] = []
     let self_ = getpid()
+    // One row per application, however many of its processes hold an audio object.
+    var seen = Set<pid_t>()
 
     for obj in objectIDs(kAudioHardwarePropertyProcessObjectList) {
-        guard let pid = pidOf(obj), pid != self_ else { continue }
+        guard let owner = pidOf(obj), owner != self_ else { continue }
 
         // Most audio process objects are daemons - CoreSpeech, loginwindow,
         // universalaccessd, systemsoundserverd and friends. Listing them buried
         // the handful of real applications 30 rows deep. A regular activation
         // policy means "has a Dock icon", which is exactly the set a user can
         // recognise and would ever want to translate.
-        guard let app = NSRunningApplication(processIdentifier: pid),
-              app.activationPolicy == .regular,
+        //
+        // The object's own process is not necessarily that application: Teams
+        // renders through "Microsoft Teams WebView" (an accessory) and a
+        // ModuleHost, so asking only the object's pid dropped Teams from this
+        // list entirely while a tap on the app's pid still carried its audio
+        // (measured 2026-12-10, macOS 26.6.2, Teams 26304). The nearest regular
+        // ancestor is the application the user sees in the Dock.
+        guard let app = owningApplication(of: owner),
               let label = app.localizedName, !label.isEmpty else { continue }
+        let pid = app.processIdentifier
+        if seen.contains(pid) { continue }
+        seen.insert(pid)
 
         let bundle = app.bundleIdentifier ?? stringProp(obj, kAudioProcessPropertyBundleID)
 
