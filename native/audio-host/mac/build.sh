@@ -20,9 +20,10 @@ mkdir -p out
 build_slice() {
   local target="$1" dest="$2"
   swiftc -O -target "$target" main.swift -o "out/sokuji-audio-host-$dest"
-  # Ad-hoc sign so the binary runs; the real TCC grant is attributed to
-  # Sokuji.app, which spawns this helper.
-  codesign --force -s - "out/sokuji-audio-host-$dest"
+  # Signed with the same identity as the app when one is chosen, so the helper's own
+  # signature is stable too; ad-hoc otherwise (the grant is attributed to Sokuji.app, which
+  # spawns this helper, but a matching identity keeps every layer consistent).
+  codesign --force -s "${SOKUJI_SIGN_IDENTITY:--}" "out/sokuji-audio-host-$dest"
   mkdir -p "../../../resources/bin/$dest"
   cp -f "out/sokuji-audio-host-$dest" "../../../resources/bin/$dest/sokuji-audio-host"
   echo "  updated resources/bin/$dest/sokuji-audio-host"

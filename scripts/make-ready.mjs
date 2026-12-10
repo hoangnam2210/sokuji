@@ -30,6 +30,28 @@ const args = process.argv.slice(2);
 const opt = (flag) => (args.includes(flag) ? args[args.indexOf(flag) + 1] : undefined);
 const timeoutMs = Number(opt('--timeout') ?? 300_000);
 const skipMake = args.includes('--no-make');
+/**
+ * The local certificate every build is signed with. A stable code identity is what keeps the
+ * macOS privacy grants (microphone, System Audio Recording Only) attached across rebuilds: TCC
+ * keys a grant to the signature, and an ad-hoc signature's identity is its cdhash, which changes
+ * with every build.
+ *
+ * The identity carries the account's email, so it never lives in git: take it from --sign,
+ * then SOKUJI_SIGN_IDENTITY, then the ignored `.signing-identity` file. Without one the build is
+ * ad-hoc and macOS asks for the grants again after every rebuild.
+ */
+function localSignIdentity() {
+  const asked = opt('--sign') ?? process.env.SOKUJI_SIGN_IDENTITY;
+  if (asked) return asked.trim();
+  try {
+    const value = fs.readFileSync(path.join(root, '.signing-identity'), 'utf8').trim();
+    return value === '' ? null : value;
+  } catch {
+    return null;
+  }
+}
+
+const signIdentity = localSignIdentity();
 
 if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
   console.error(`make-ready: --timeout must be a positive number of milliseconds`);
@@ -41,7 +63,12 @@ const said = (line) => console.log(`[make-ready] ${line}`);
 /** Runs one npm script from the repo root, stopping the whole build when it fails. */
 function run(script) {
   said(`npm run ${script}`);
-  const r = spawnSync('npm', ['run', script], { cwd: root, stdio: 'inherit', shell: process.platform === 'win32' });
+  const r = spawnSync('npm', ['run', script], {
+    cwd: root,
+    stdio: 'inherit',
+    shell: process.platform === 'win32',
+    env: signIdentity ? { ...process.env, SOKUJI_SIGN_IDENTITY: signIdentity } : process.env,
+  });
   if (r.error) {
     console.error(`[make-ready] ${script} could not start: ${r.error.message}`);
     process.exit(1);
@@ -79,6 +106,9 @@ function ensureTextModelTimeout() {
 }
 
 said(`repository: ${root}`);
+said(signIdentity
+  ? `signing identity: ${signIdentity}`
+  : 'signing identity: none (.signing-identity missing) — the build is ad-hoc, so macOS will ask for its grants again after it');
 ensureTextModelTimeout();
 run('fetch:native');
 run('build:audio-host');

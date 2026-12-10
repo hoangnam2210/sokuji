@@ -28,6 +28,24 @@ function pruneElectronLocales(buildPath, platform) {
   }
 }
 
+/**
+ * The local signing identity: a certificate name in the login keychain. Kept out of git — the
+ * file below is ignored — because a certificate name carries the account's email. Precedence:
+ * SOKUJI_SIGN_IDENTITY, then `.signing-identity` at the repository root. Neither: the build is
+ * ad-hoc, and macOS forgets its privacy grants on every rebuild (see scripts/make-ready.mjs).
+ */
+function localSignIdentity() {
+  if (process.env.SOKUJI_SIGN_IDENTITY) return process.env.SOKUJI_SIGN_IDENTITY.trim();
+  try {
+    const value = fs.readFileSync(path.join(__dirname, '.signing-identity'), 'utf8').trim();
+    return value === '' ? null : value;
+  } catch {
+    return null;
+  }
+}
+
+const signIdentity = localSignIdentity();
+
 module.exports = {
   packagerConfig: {
     asar: true,
@@ -36,6 +54,11 @@ module.exports = {
     appId: 'ai.kizunaai.sokuji',
     executableName: 'sokuji',
     name: 'Sokuji',
+    // A stable local identity keeps the macOS privacy grants (microphone, System Audio Recording)
+    // attached across rebuilds: TCC keys a grant to the code identity, and an ad-hoc signature's
+    // identity is its cdhash, which changes with every build. The identity itself lives outside git
+    // (SOKUJI_SIGN_IDENTITY or the ignored `.signing-identity`), never in this file.
+    ...(signIdentity ? { osxSign: { identity: signIdentity } } : {}),
     // Whitelist-based ignore: only include package.json, dist-electron/,
     // build/ (minus wasm/), and node_modules/ (pruned by Forge).
     // Everything else (src/, public/, model-packs/, extension/, etc.) is excluded.
